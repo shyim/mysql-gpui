@@ -214,16 +214,16 @@ pub fn connect_to_server(state: &mut ServerState, cx: &mut Context<ServerState>)
     state.current_database = Some(database.clone());
 
     cx.spawn(async move |handle, cx| {
-        let result: ConnectResult = std::thread::spawn(move || {
+        let result: ConnectResult = cx.background_executor().spawn(async move {
             let manager = get_connection_manager();
-            
+
             match manager.connect(&server) {
                 Ok(pool) => {
                     info!(server_id = %server.id, database = %database, "Connected to MySQL server");
-                    
+
                     match manager.get_tables(&pool, &database) {
                         Ok(tables) => Ok((server.id.clone(), database, tables)),
-                        Err(e) => Err((server.id.clone(), e.to_string()))
+                        Err(e) => Err((server.id.clone(), e.to_string())),
                     }
                 }
                 Err(e) => {
@@ -231,7 +231,7 @@ pub fn connect_to_server(state: &mut ServerState, cx: &mut Context<ServerState>)
                     Err((server.id.clone(), e.to_string()))
                 }
             }
-        }).join().unwrap_or_else(|_| Err(("".to_string(), "Thread panicked".to_string())));
+        }).await;
 
         let _ = handle.update(cx, |state, cx| {
             state.set_connecting(false, cx);
@@ -261,11 +261,11 @@ pub fn load_columns(state: &ServerState, database: String, table: String, cx: &m
     let server_id = state.server_id().to_string();
     let db = database.clone();
     let tbl = table.clone();
-    
+
     cx.spawn(async move |handle, cx| {
-        let result: ColumnsResult = std::thread::spawn(move || {
+        let result: ColumnsResult = cx.background_executor().spawn(async move {
             let manager = get_connection_manager();
-            
+
             if let Some(pool) = manager.get_pool(&server_id) {
                 let columns = manager.get_columns(&pool, &db, &tbl);
                 let indexes = manager.get_indexes(&pool, &db, &tbl);
@@ -275,10 +275,7 @@ pub fn load_columns(state: &ServerState, database: String, table: String, cx: &m
                 let err = || crate::error::Error::Connection("No pool".into());
                 (db, tbl, Err(err()), Err(err()), Err(err()))
             }
-        }).join().unwrap_or_else(|_| {
-            let err = || crate::error::Error::Connection("Thread panicked".into());
-            (database.clone(), table.clone(), Err(err()), Err(err()), Err(err()))
-        });
+        }).await;
 
         let _ = handle.update(cx, |state, cx| {
             let (database, table, columns, indexes, foreign_keys) = result;
@@ -317,17 +314,17 @@ type QueryExecResult = Result<QueryResult, crate::error::Error>;
 
 pub fn run_query(state: &ServerState, query: String, cx: &mut Context<ServerState>) {
     let server_id = state.server_id().to_string();
-    
+
     cx.spawn(async move |handle, cx| {
-        let result: QueryExecResult = std::thread::spawn(move || {
+        let result: QueryExecResult = cx.background_executor().spawn(async move {
             let manager = get_connection_manager();
-            
+
             if let Some(pool) = manager.get_pool(&server_id) {
                 manager.execute_query(&pool, &query)
             } else {
                 Err(crate::error::Error::Connection("No pool".into()))
             }
-        }).join().unwrap_or_else(|_| Err(crate::error::Error::Connection("Thread panicked".into())));
+        }).await;
 
         let _ = handle.update(cx, |_state, cx| {
             match result {
@@ -368,16 +365,16 @@ pub fn load_filtered_table_data(
     let server_id = state.server_id().to_string();
     let db = database.clone();
     let tbl = table.clone();
-    
+
     info!(database = %db, table = %tbl, where_clause = %where_clause, limit = %limit, offset = %offset, "load_filtered_table_data called");
-    
+
     cx.spawn(async move |handle, cx| {
         info!("load_filtered_table_data: spawn started");
-        
-        let result: TableDataResult = std::thread::spawn(move || {
-            info!("load_filtered_table_data: thread started");
+
+        let result: TableDataResult = cx.background_executor().spawn(async move {
+            info!("load_filtered_table_data: background task started");
             let manager = get_connection_manager();
-            
+
             if let Some(pool) = manager.get_pool(&server_id) {
                 info!("load_filtered_table_data: got pool, executing query");
                 match manager.get_filtered_table_data(&pool, &db, &tbl, &where_clause, limit, offset) {
@@ -394,10 +391,10 @@ pub fn load_filtered_table_data(
                 error!("load_filtered_table_data: no connection pool");
                 Err("No connection pool".to_string())
             }
-        }).join().unwrap_or_else(|_| Err("Thread panicked".to_string()));
+        }).await;
 
-        info!("load_filtered_table_data: thread joined, updating UI");
-        
+        info!("load_filtered_table_data: background task done, updating UI");
+
         let _ = handle.update(cx, |_state, cx| {
             info!("load_filtered_table_data: inside update");
             match result {
@@ -411,7 +408,7 @@ pub fn load_filtered_table_data(
                 }
             }
         });
-        
+
         info!("load_filtered_table_data: done");
     }).detach();
 }

@@ -1,5 +1,7 @@
 use super::table_data::TableDataEvent;
-use crate::states::{GlobalStore, Route, ServerEvent, ServerState};
+use crate::states::{
+    GlobalStore, NotificationAction, NotificationCategory, Route, ServerEvent, ServerState,
+};
 use crate::views::{DatabaseTree, QueryEditor, Servers, TableData, TableStructure};
 use gpui::{
     div, prelude::*, px, Context, Entity, Focusable, MouseButton, SharedString, Subscription,
@@ -62,12 +64,31 @@ impl Content {
 
         let mut subscriptions = vec![];
 
-        subscriptions.push(cx.subscribe(&server_state, move |this, _state, event, cx| {
+        subscriptions.push(cx.subscribe(&server_state, move |this, state_entity, event, cx| {
             match event {
                 ServerEvent::ServerSelected(_) => {
                     this.open_tables.clear();
                     this.active_tab = 0;
                     this.last_observed_table = None;
+                }
+                ServerEvent::ConnectionFailed(server_id, error) => {
+                    let server_name = state_entity
+                        .read(cx)
+                        .server(server_id)
+                        .map(|server| server.name.clone())
+                        .unwrap_or_else(|| server_id.to_string());
+                    let notification = NotificationAction {
+                        title: Some(format!("Connection failed: {}", server_name).into()),
+                        category: NotificationCategory::Error,
+                        message: error.clone().into(),
+                    };
+
+                    cx.update_global::<GlobalStore, ()>(|store, cx| {
+                        let app_state = store.state();
+                        app_state.update(cx, |_, cx| {
+                            cx.emit(notification);
+                        });
+                    });
                 }
                 _ => {}
             }
