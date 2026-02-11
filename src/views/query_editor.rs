@@ -7,7 +7,7 @@ use gpui_component::{
     button::{Button, ButtonVariants},
     h_flex,
     highlighter::Language,
-    input::{CompletionProvider, Input, InputState, Rope, RopeExt, TabSize},
+    input::{CompletionProvider, Input, InputEvent, InputState, Rope, RopeExt, TabSize},
     label::Label,
     v_flex,
 };
@@ -783,6 +783,12 @@ impl QueryEditor {
                     this.is_executing = false;
                 }
                 _ => return,
+            }
+            cx.notify();
+        }));
+        subscriptions.push(cx.subscribe(&query_input, |this, _state, event, cx| {
+            if let InputEvent::PressEnter { secondary: true } = event {
+                this.execute_query(cx);
             }
             cx.notify();
         }));
