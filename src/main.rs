@@ -9,7 +9,7 @@ use crate::states::{
 };
 use crate::views::{Content, Sidebar, TitleBar};
 use gpui::{
-    App, Application, Bounds, Entity, Menu, MenuItem, Pixels, Task, TitlebarOptions, Window,
+    App, Application, Bounds, Entity, Menu, MenuItem, Pixels, Task, Window,
     WindowAppearance, WindowBounds, WindowOptions, div, prelude::*, px, size,
 };
 use gpui_component::{ActiveTheme, Root, Theme, ThemeMode, WindowExt, h_flex, notification::Notification, v_flex};
