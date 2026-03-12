@@ -22,6 +22,13 @@ fn decode_text_by_index(
     })
 }
 
+fn is_binary_type(type_name: &str) -> bool {
+    matches!(
+        type_name.to_uppercase().as_str(),
+        "BLOB" | "TINYBLOB" | "MEDIUMBLOB" | "LONGBLOB" | "VARBINARY" | "BINARY"
+    )
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DatabaseInfo {
     pub name: String,
@@ -348,10 +355,13 @@ pub async fn execute_query(pool: &MySqlPool, query: &str) -> Result<QueryResult>
                                         .or_else(|| row.try_get::<i32, _>(i).ok().map(|v| v.to_string()))
                                         .or_else(|| row.try_get::<f64, _>(i).ok().map(|v| v.to_string()))
                                         .or_else(|| row.try_get::<bool, _>(i).ok().map(|v| v.to_string()))
-                                        // Try binary - convert to lowercase hex
                                         .or_else(|| {
                                             row.try_get::<Vec<u8>, _>(i).ok().map(|bytes| {
-                                                bytes.iter().map(|b| format!("{:02x}", b)).collect::<String>()
+                                                if is_binary_type(column_types.get(i).map(|s| s.as_str()).unwrap_or("")) {
+                                                    bytes.iter().map(|b| format!("{:02x}", b)).collect::<String>()
+                                                } else {
+                                                    String::from_utf8_lossy(&bytes).into_owned()
+                                                }
                                             })
                                         })
                                         .or_else(|| Some("<unknown>".to_string()))
@@ -484,7 +494,11 @@ pub async fn get_filtered_table_data(
                                     .or_else(|| row.try_get::<bool, _>(i).ok().map(|v| v.to_string()))
                                     .or_else(|| {
                                         row.try_get::<Vec<u8>, _>(i).ok().map(|bytes| {
-                                            bytes.iter().map(|b| format!("{:02x}", b)).collect::<String>()
+                                            if is_binary_type(column_types.get(i).map(|s| s.as_str()).unwrap_or("")) {
+                                                bytes.iter().map(|b| format!("{:02x}", b)).collect::<String>()
+                                            } else {
+                                                String::from_utf8_lossy(&bytes).into_owned()
+                                            }
                                         })
                                     })
                                     .or_else(|| Some("<unknown>".to_string()))
